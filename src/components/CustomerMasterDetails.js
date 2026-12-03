@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import dashboardStyles from '../styles/dashboardStyles';
-import { deleteCustomer, getCustomer, setCustomerStatus } from '../services/customer';
+import { deleteCustomer, getCustomer } from '../services/customer';
 import AppButton from './AppButton';
 import ThemePopup from './ThemePopup';
+import ConfirmDialog from './ConfirmDialog';
 
 const FIELDS = [
   ['id', 'Customer ID'],
@@ -30,6 +31,7 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
   const [isLoading, setIsLoading] = useState(true);
   const [popupMessage, setPopupMessage] = useState('');
   const [isAction, setIsAction] = useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const role = session?.user?.user_type;
 
   useEffect(() => {
@@ -45,55 +47,25 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
     return () => { mounted = false; };
   }, [customerId]);
 
-  const changeStatus = () => {
-    const nextActive = !record.is_active;
-    Alert.alert(
-      nextActive ? 'Activate customer?' : 'Deactivate customer?',
-      nextActive ? 'Activate this customer?' : 'Are you sure you want to deactivate this customer?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: nextActive ? 'Activate' : 'Deactivate',
-          style: nextActive ? 'default' : 'destructive',
-          onPress: async () => {
-            setIsAction(true);
-            try {
-              await setCustomerStatus(session, customerId, nextActive, onSessionUpdate);
-              setRecord((current) => ({ ...current, is_active: nextActive }));
-              setPopupMessage(nextActive ? 'Customer activated successfully.' : 'Customer deactivated successfully.');
-            } catch (error) {
-              setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
-              if (error.status === 401) onUnauthorized();
-            } finally {
-              setIsAction(false);
-            }
-          },
-        },
-      ],
-    );
+  const removeRecord = () => {
+    setIsConfirmingDelete(true);
   };
 
-  const removeRecord = () => {
-    Alert.alert('Delete customer?', 'Are you sure you want to deactivate this customer record?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          setIsAction(true);
-          try {
-            await deleteCustomer(session, customerId, onSessionUpdate);
-            setPopupMessage('Customer deleted successfully.');
-            setTimeout(onBack, 400);
-          } catch (error) {
-            setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
-            if (error.status === 401) onUnauthorized();
-          } finally {
-            setIsAction(false);
-          }
-        },
-      },
-    ]);
+  const confirmDelete = async () => {
+    if (isAction) return;
+    setIsAction(true);
+    try {
+      await deleteCustomer(session, customerId, onSessionUpdate);
+      setIsConfirmingDelete(false);
+      setPopupMessage('Customer deactivated successfully.');
+      setTimeout(onBack, 400);
+    } catch (error) {
+      setIsConfirmingDelete(false);
+      setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
+      if (error.status === 401) onUnauthorized();
+    } finally {
+      setIsAction(false);
+    }
   };
 
   return (
@@ -141,18 +113,23 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
           ) : null}
           {role === 'admin' ? (
             <View style={dashboardStyles.formActions}>
-              <AppButton
-                label={record.is_active ? 'Deactivate' : 'Activate'}
-                icon={record.is_active ? 'toggle-left' : 'toggle-right'}
-                variant="outline"
-                onPress={changeStatus}
-                disabled={isAction}
-              />
-              <AppButton label="Delete" icon="trash-2" variant="danger" onPress={removeRecord} disabled={isAction} />
+              {record.is_active ? (
+                <AppButton label="Delete / Deactivate" icon="trash-2" variant="danger" onPress={removeRecord} disabled={isAction} />
+              ) : null}
             </View>
           ) : null}
         </ScrollView>
       )}
+      <ConfirmDialog
+        visible={isConfirmingDelete}
+        title="Deactivate customer?"
+        message="Are you sure you want to deactivate this customer record?"
+        confirmLabel="Deactivate"
+        destructive
+        isLoading={isAction}
+        onCancel={() => setIsConfirmingDelete(false)}
+        onConfirm={confirmDelete}
+      />
       <ThemePopup visible={Boolean(popupMessage)} message={popupMessage} onDismiss={() => setPopupMessage('')} />
     </View>
   );

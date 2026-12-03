@@ -1,28 +1,35 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { roles } from '../constants/content';
 import styles from '../styles';
 import RoleCard from './RoleCard';
-import ThemePopup from './ThemePopup';
 import { loginWithPassword } from '../services/auth';
 import { saveSession } from '../services/sessionStorage';
 
-export default function LoginPanel({ compact, onLoginSuccess }) {
+export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange }) {
   const [role, setRole] = useState('engineer');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
-  const [popupMessage, setPopupMessage] = useState('');
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const onLogin = async () => {
-    if (!role) return setPopupMessage('Please select your role to continue.');
-    if (!username.trim() || !password) return setPopupMessage('Please enter your username and password.');
+    if (isSubmitting) return;
+    const nextErrors = {};
+    if (!role) nextErrors.role = 'Select your role to continue.';
+    if (!username.trim()) nextErrors.username = 'Enter your username or employee ID.';
+    if (!password) nextErrors.password = 'Enter your password.';
+    setErrors(nextErrors);
+    setFormError('');
+    if (Object.keys(nextErrors).length > 0) return;
 
     setIsSubmitting(true);
+    onLoadingChange?.(true);
     try {
       const result = await loginWithPassword(username.trim(), password, role);
       const nextSession = {
@@ -34,9 +41,10 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
       setPassword('');
       onLoginSuccess(nextSession, result.message);
     } catch (error) {
-      setPopupMessage(error instanceof Error ? error.message : 'Unable to log in. Please try again.');
+      setFormError(error instanceof Error ? error.message : 'Unable to log in. Please try again.');
     } finally {
       setIsSubmitting(false);
+      onLoadingChange?.(false);
     }
   };
 
@@ -54,11 +62,16 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
             key={item.key}
             role={item}
             selected={role === item.key}
-            onPress={() => setRole(item.key)}
+            onPress={() => {
+              setRole(item.key);
+              setErrors((current) => ({ ...current, role: undefined }));
+              setFormError('');
+            }}
             compact={compact}
           />
         ))}
       </View>
+      {errors.role ? <Text style={styles.loginFieldError}>{errors.role}</Text> : null}
 
       <View style={styles.formDivider} />
 
@@ -68,15 +81,20 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
         </View>
         <TextInput
           value={username}
-          onChangeText={setUsername}
+          onChangeText={(value) => {
+            setUsername(value);
+            setErrors((current) => ({ ...current, username: undefined }));
+            setFormError('');
+          }}
           placeholder="Username / Employee ID"
           placeholderTextColor="#7b8da2"
           autoCapitalize="none"
           autoCorrect={false}
-          style={styles.textInput}
+          style={[styles.textInput, errors.username && styles.loginInputError]}
           accessibilityLabel="Username or employee ID"
         />
       </View>
+      {errors.username ? <Text style={styles.loginFieldError}>{errors.username}</Text> : null}
 
       <View style={styles.inputRow}>
         <View style={styles.inputIcon}>
@@ -84,11 +102,15 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
         </View>
         <TextInput
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            setPassword(value);
+            setErrors((current) => ({ ...current, password: undefined }));
+            setFormError('');
+          }}
           placeholder="Password"
           placeholderTextColor="#7b8da2"
           secureTextEntry={!showPassword}
-          style={styles.textInput}
+          style={[styles.textInput, errors.password && styles.loginInputError]}
           accessibilityLabel="Password"
         />
         <Pressable
@@ -100,6 +122,7 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
           <Feather name={showPassword ? 'eye-off' : 'eye'} size={22} color="#075b78" />
         </Pressable>
       </View>
+      {errors.password ? <Text style={styles.loginFieldError}>{errors.password}</Text> : null}
 
       <View style={styles.optionsRow}>
         <Pressable onPress={() => setRemember((value) => !value)} style={styles.rememberWrap}>
@@ -108,7 +131,7 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
           </View>
           <Text style={styles.rememberText}>Remember me</Text>
         </Pressable>
-        <Pressable onPress={() => setPopupMessage('Please contact your system administrator to reset your password.')}>
+        <Pressable onPress={() => setFormError('Please contact your system administrator to reset your password.')}>
           <Text style={styles.forgotText}>Forgot password?</Text>
         </Pressable>
       </View>
@@ -127,21 +150,11 @@ export default function LoginPanel({ compact, onLoginSuccess }) {
           end={{ x: 1, y: 0 }}
           style={styles.loginGradient}
         >
-          {isSubmitting ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <>
-              <Feather name="log-in" size={28} color="#fff" />
-              <Text style={styles.loginButtonText}>Login</Text>
-            </>
-          )}
+          <Feather name="log-in" size={28} color="#fff" />
+          <Text style={styles.loginButtonText}>Login</Text>
         </LinearGradient>
       </Pressable>
-      <ThemePopup
-        visible={Boolean(popupMessage)}
-        message={popupMessage}
-        onDismiss={() => setPopupMessage('')}
-      />
+      {formError ? <Text accessibilityRole="alert" style={styles.loginFormError}>{formError}</Text> : null}
     </View>
   );
 }

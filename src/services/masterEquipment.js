@@ -1,3 +1,5 @@
+import { withMinimumApiDuration } from './apiTiming';
+
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
 const BASE_URL = API_BASE_URL.replace(/\/+$/, '');
 
@@ -22,6 +24,10 @@ async function refreshAccessToken(refresh) {
 }
 
 async function equipmentRequest(session, path, options = {}, onSessionUpdate) {
+  return withMinimumApiDuration(() => performEquipmentRequest(session, path, options, onSessionUpdate));
+}
+
+async function performEquipmentRequest(session, path, options = {}, onSessionUpdate) {
   if (!session?.access) {
     const error = new Error('Your session has expired. Please log in again.');
     error.status = 401;
@@ -83,6 +89,13 @@ export function createEquipment(session, payload, onSessionUpdate) {
 }
 
 export function updateEquipment(session, id, payload, onSessionUpdate) {
+  return equipmentRequest(session, `/api/equipment/${id}/`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  }, onSessionUpdate);
+}
+
+export function patchEquipment(session, id, payload, onSessionUpdate) {
   return equipmentRequest(session, `/api/equipment/${id}/`, {
     method: 'PATCH',
     body: JSON.stringify(payload),

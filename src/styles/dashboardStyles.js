@@ -262,6 +262,19 @@ const dashboardStyles = StyleSheet.create({
     fontSize: 12,
     marginTop: 5,
   },
+  formError: {
+    width: '100%',
+    marginBottom: 14,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: '#f0b8bd',
+    borderRadius: 9,
+    backgroundColor: '#fff4f5',
+    color: '#b52e3b',
+    fontFamily: 'Montserrat',
+    fontSize: 13,
+    lineHeight: 19,
+  },
   formActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -553,6 +566,36 @@ const dashboardStyles = StyleSheet.create({
   },
   appButtonTextDanger: {
     color: '#fff',
+  },
+  confirmBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(5, 39, 55, 0.58)',
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 460,
+    padding: 22,
+    borderRadius: 16,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  confirmTitle: {
+    color: theme.colors.primaryDark,
+    fontFamily: 'Montserrat',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  confirmMessage: {
+    color: theme.colors.text,
+    fontFamily: 'Montserrat',
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 10,
+    marginBottom: 20,
   },
 });
 

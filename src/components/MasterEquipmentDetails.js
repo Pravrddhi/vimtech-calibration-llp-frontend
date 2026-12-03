@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View, ScrollView } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import dashboardStyles from '../styles/dashboardStyles';
 import { deleteEquipment, getEquipment, setEquipmentStatus } from '../services/masterEquipment';
 import ThemePopup from './ThemePopup';
+import ConfirmDialog from './ConfirmDialog';
 
 const SECTIONS = [
   ['Equipment Information', [
@@ -26,6 +27,7 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
   const [isLoading, setIsLoading] = useState(true);
   const [isAction, setIsAction] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
+  const [pendingAction, setPendingAction] = useState(null);
   const role = session?.user?.user_type;
 
   const load = async () => {
@@ -44,42 +46,47 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
 
   const changeStatus = () => {
     const nextActive = !record.is_active;
-    const message = nextActive ? 'Activate this equipment?' : 'Are you sure you want to deactivate this equipment?';
-    Alert.alert(nextActive ? 'Activate equipment?' : 'Deactivate equipment?', message, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: nextActive ? 'Activate' : 'Deactivate', style: nextActive ? 'default' : 'destructive', onPress: async () => {
-        setIsAction(true);
-        try {
-          await setEquipmentStatus(session, equipmentId, nextActive, onSessionUpdate);
-          setRecord((current) => ({ ...current, is_active: nextActive }));
-          setPopupMessage(nextActive ? 'Equipment activated successfully.' : 'Equipment deactivated successfully.');
-        } catch (error) {
-          setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
-          if (error.status === 401) onUnauthorized();
-        } finally {
-          setIsAction(false);
-        }
-      } },
-    ]);
+    setPendingAction({
+      type: 'status',
+      isActive: nextActive,
+      title: nextActive ? 'Activate equipment?' : 'Deactivate equipment?',
+      message: nextActive ? 'Activate this equipment?' : 'Are you sure you want to deactivate this equipment?',
+      confirmLabel: nextActive ? 'Activate' : 'Deactivate',
+      destructive: !nextActive,
+    });
   };
 
   const deleteRecord = () => {
-    Alert.alert('Delete equipment record?', 'Are you sure you want to deactivate this equipment record?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-        setIsAction(true);
-        try {
-          await deleteEquipment(session, equipmentId, onSessionUpdate);
-          setPopupMessage('Equipment record deleted successfully.');
-          setTimeout(onBack, 400);
-        } catch (error) {
-          setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
-          if (error.status === 401) onUnauthorized();
-        } finally {
-          setIsAction(false);
-        }
-      } },
-    ]);
+    setPendingAction({
+      type: 'delete',
+      title: 'Delete equipment record?',
+      message: 'Are you sure you want to deactivate this equipment record?',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+  };
+
+  const confirmAction = async () => {
+    if (!pendingAction || isAction) return;
+    setIsAction(true);
+    try {
+      if (pendingAction.type === 'status') {
+        await setEquipmentStatus(session, equipmentId, pendingAction.isActive, onSessionUpdate);
+        setRecord(await getEquipment(session, equipmentId, onSessionUpdate));
+        setPopupMessage(pendingAction.isActive ? 'Equipment activated successfully.' : 'Equipment deactivated successfully.');
+      } else {
+        await deleteEquipment(session, equipmentId, onSessionUpdate);
+        setPopupMessage('Equipment record deleted successfully.');
+        setTimeout(onBack, 400);
+      }
+      setPendingAction(null);
+    } catch (error) {
+      setPendingAction(null);
+      setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
+      if (error.status === 401) onUnauthorized();
+    } finally {
+      setIsAction(false);
+    }
   };
 
   return (
@@ -130,6 +137,16 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
           ) : null}
         </ScrollView>
       )}
+      <ConfirmDialog
+        visible={Boolean(pendingAction)}
+        title={pendingAction?.title}
+        message={pendingAction?.message}
+        confirmLabel={pendingAction?.confirmLabel}
+        destructive={pendingAction?.destructive}
+        isLoading={isAction}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={confirmAction}
+      />
       <ThemePopup visible={Boolean(popupMessage)} message={popupMessage} onDismiss={() => setPopupMessage('')} />
     </View>
   );

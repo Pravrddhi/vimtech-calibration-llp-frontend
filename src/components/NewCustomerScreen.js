@@ -151,6 +151,7 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
   const { width } = useWindowDimensions();
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
   const [isLoading, setIsLoading] = useState(Boolean(customerId));
@@ -166,7 +167,7 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
       })
       .catch((error) => {
         if (!mounted) return;
-        setPopupMessage(error.message);
+        setFormError(error.message);
         if (error.status === 401) onUnauthorized();
       })
       .finally(() => mounted && setIsLoading(false));
@@ -183,6 +184,7 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
     if (key === 'pin_code') nextValue = value.slice(0, LIMITS.pin_code);
     setForm((current) => ({ ...current, [key]: nextValue }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    setFormError('');
   };
 
   const handleCancel = () => {
@@ -204,8 +206,8 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
     if (isSubmitting) return;
     const nextErrors = validate(form);
     setErrors(nextErrors);
+    setFormError('');
     if (Object.keys(nextErrors).length > 0) {
-      setPopupMessage('Please correct the highlighted fields.');
       return;
     }
 
@@ -225,21 +227,24 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
       setTimeout(onBack, 500);
     } catch (error) {
       if (error.status === 401) {
-        setPopupMessage(error.message);
+        setFormError(error.message);
         onUnauthorized();
       } else if (error.status === 403) {
-        setPopupMessage(error.message || 'Admin or Technical Manager access is required.');
+        setFormError(error.message || 'Admin or Technical Manager access is required.');
       } else if (error.status === 400 && error.payload && typeof error.payload === 'object') {
         const fieldErrors = {};
+        const generalErrors = [];
         Object.entries(error.payload).forEach(([key, value]) => {
           if (key in EMPTY_FORM) {
             fieldErrors[key] = Array.isArray(value) ? value.join(' ') : String(value);
+          } else {
+            generalErrors.push(Array.isArray(value) ? value.join(' ') : String(value));
           }
         });
         setErrors(fieldErrors);
-        setPopupMessage('Please correct the customer registration errors.');
+        setFormError(generalErrors.join(' ') || (Object.keys(fieldErrors).length ? '' : 'Please correct the customer registration errors.'));
       } else {
-        setPopupMessage(error instanceof Error ? error.message : 'Unable to register customer.');
+        setFormError(error instanceof Error ? error.message : 'Unable to register customer.');
       }
     } finally {
       setIsSubmitting(false);
@@ -267,6 +272,7 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
         </View>
       ) : (
       <View style={[dashboardStyles.customerForm, width < 700 && dashboardStyles.customerFormCompact]}>
+        {formError ? <Text accessibilityRole="alert" style={dashboardStyles.formError}>{formError}</Text> : null}
         {FIELD_CONFIG.map(({ section, fields }) => (
           <View key={section} style={dashboardStyles.formSection}>
             <Text style={dashboardStyles.formSectionTitle}>{section}</Text>

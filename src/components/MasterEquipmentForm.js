@@ -84,6 +84,7 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
   const { width } = useWindowDimensions();
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [isLoading, setIsLoading] = useState(Boolean(equipmentId));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
@@ -99,7 +100,7 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
       })
       .catch((error) => {
         if (!mounted) return;
-        setPopupMessage(error.message);
+        setFormError(error.message);
         if (error.status === 401) onUnauthorized();
       })
       .finally(() => mounted && setIsLoading(false));
@@ -109,6 +110,7 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
   const updateField = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    setFormError('');
   };
 
   const handleCancel = () => {
@@ -126,8 +128,8 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
     if (isSubmitting) return;
     const nextErrors = validate(form);
     setErrors(nextErrors);
+    setFormError('');
     if (Object.keys(nextErrors).length) {
-      setPopupMessage('Please correct the highlighted fields.');
       return;
     }
 
@@ -142,21 +144,24 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
       setTimeout(onBack, 400);
     } catch (error) {
       if (error.status === 401) {
-        setPopupMessage(error.message);
+        setFormError(error.message);
         onUnauthorized();
       } else if (error.status === 403) {
-        setPopupMessage('Access denied. Admin or Technical Manager access is required.');
+        setFormError('Access denied. Admin or Technical Manager access is required.');
       } else if (error.status === 400 && error.payload) {
         const fieldErrors = {};
+        const generalErrors = [];
         Object.entries(error.payload).forEach(([key, value]) => {
-          if (key in EMPTY_FORM) fieldErrors[key] = Array.isArray(value) ? value.join(' ') : String(value);
+          const message = Array.isArray(value) ? value.join(' ') : String(value);
+          if (key in EMPTY_FORM) fieldErrors[key] = message;
+          else generalErrors.push(message);
         });
         setErrors(fieldErrors);
-        setPopupMessage('Please correct the equipment registration errors.');
+        setFormError(generalErrors.join(' ') || (Object.keys(fieldErrors).length ? '' : 'Please correct the equipment registration errors.'));
       } else if (error.status >= 500) {
-        setPopupMessage('A server error occurred. Please try again.');
+        setFormError('A server error occurred. Please try again.');
       } else {
-        setPopupMessage(error.message || 'Unable to save equipment.');
+        setFormError(error.message || 'Unable to save equipment.');
       }
     } finally {
       setIsSubmitting(false);
@@ -179,6 +184,7 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
         </View>
       ) : (
         <View style={[dashboardStyles.customerForm, width < 700 && dashboardStyles.customerFormCompact]}>
+          {formError ? <Text accessibilityRole="alert" style={dashboardStyles.formError}>{formError}</Text> : null}
           {SECTIONS.map(([section, fields]) => (
             <View key={section} style={dashboardStyles.formSection}>
               <Text style={dashboardStyles.formSectionTitle}>{section}</Text>

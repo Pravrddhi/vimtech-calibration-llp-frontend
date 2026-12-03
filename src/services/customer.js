@@ -1,3 +1,5 @@
+import { withMinimumApiDuration } from './apiTiming';
+
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
 const BASE_URL = API_BASE_URL.replace(/\/+$/, '');
 
@@ -27,6 +29,10 @@ async function refreshAccessToken(refresh) {
 }
 
 export async function createCustomer(session, payload, onSessionUpdate) {
+  return withMinimumApiDuration(() => performCreateCustomer(session, payload, onSessionUpdate));
+}
+
+async function performCreateCustomer(session, payload, onSessionUpdate) {
   if (!session?.access) {
     const error = new Error('Your session has expired. Please log in again.');
     error.status = 401;
@@ -85,15 +91,15 @@ export async function getCustomer(session, id, onSessionUpdate) {
 
 export async function updateCustomer(session, id, payload, onSessionUpdate) {
   return customerRequest(session, `/api/customers/${id}/`, {
-    method: 'PATCH',
+    method: 'PUT',
     body: JSON.stringify(payload),
   }, onSessionUpdate);
 }
 
-export async function setCustomerStatus(session, id, isActive, onSessionUpdate) {
-  return customerRequest(session, `/api/customers/${id}/status/`, {
+export async function patchCustomer(session, id, payload, onSessionUpdate) {
+  return customerRequest(session, `/api/customers/${id}/`, {
     method: 'PATCH',
-    body: JSON.stringify({ is_active: isActive }),
+    body: JSON.stringify(payload),
   }, onSessionUpdate);
 }
 
@@ -104,6 +110,10 @@ export async function deleteCustomer(session, id, onSessionUpdate) {
 }
 
 async function customerRequest(session, path, options, onSessionUpdate) {
+  return withMinimumApiDuration(() => performCustomerRequest(session, path, options, onSessionUpdate));
+}
+
+async function performCustomerRequest(session, path, options, onSessionUpdate) {
   if (!session?.access) {
     const error = new Error('Your session has expired. Please log in again.');
     error.status = 401;

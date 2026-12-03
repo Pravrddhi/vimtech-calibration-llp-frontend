@@ -27,6 +27,7 @@ import MasterEquipmentDetails from './components/MasterEquipmentDetails';
 import CustomerMasterList from './components/CustomerMasterList';
 import CustomerMasterDetails from './components/CustomerMasterDetails';
 import ThemePopup from './components/ThemePopup';
+import LogoLoader from './components/LogoLoader';
 import { clearSession, loadSession, saveSession } from './services/sessionStorage';
 import styles from './styles';
 import dashboardStyles from './styles/dashboardStyles';
@@ -46,6 +47,7 @@ export default function App() {
   const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [screen, setScreen] = useState('login');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isLoginLoading, setIsLoginLoading] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
   const [equipmentId, setEquipmentId] = useState(null);
   const [equipmentMode, setEquipmentMode] = useState('add');
@@ -82,6 +84,7 @@ export default function App() {
   };
 
   const onLogout = async () => {
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
       await clearSession();
@@ -115,7 +118,13 @@ export default function App() {
       </View>
     );
   } else if (screen === 'login' || !session) {
-    currentScreen = <LoginPanel compact={narrow} onLoginSuccess={onLoginSuccess} />;
+    currentScreen = (
+      <LoginPanel
+        compact={narrow}
+        onLoginSuccess={onLoginSuccess}
+        onLoadingChange={setIsLoginLoading}
+      />
+    );
   } else if (screen === 'dashboard') {
     currentScreen = (
       <DashboardScreen
@@ -187,7 +196,7 @@ export default function App() {
           session={session}
           customerId={customerMode === 'edit' ? customerId : null}
           onSessionUpdate={onSessionUpdate}
-          onBack={() => setScreen('customer-list')}
+          onBack={() => setScreen(customerMode === 'edit' ? 'customer-details' : 'customer-list')}
           onUnauthorized={() => {
             setSession(null);
             setScreen('login');
@@ -257,7 +266,7 @@ export default function App() {
           session={session}
           equipmentId={equipmentMode === 'edit' ? equipmentId : null}
           onSessionUpdate={onSessionUpdate}
-          onBack={() => setScreen('equipment-list')}
+          onBack={() => setScreen(equipmentMode === 'edit' ? 'equipment-details' : 'equipment-list')}
           onUnauthorized={() => {
             setSession(null);
             setScreen('login');
@@ -342,6 +351,7 @@ export default function App() {
         message={popupMessage}
         onDismiss={() => setPopupMessage('')}
       />
+      <LogoLoader visible={isRestoringSession || isLoginLoading || isLoggingOut} />
     </SafeAreaView>
   );
 }
