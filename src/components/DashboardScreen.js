@@ -6,8 +6,29 @@ import dashboardStyles from '../styles/dashboardStyles';
 
 const tiles = [
   { key: 'profile', title: 'Profile', icon: 'user', screen: 'profile' },
-  { key: 'register-user', title: 'Register User', icon: 'user-plus', screen: 'register-user' },
 ];
+
+function getTiles(user) {
+  const role = user?.user_type;
+  if (role === 'calibration_engineer') {
+    return [
+      { key: 'master-equipment', title: 'Master Equipment List', icon: 'settings', screen: 'equipment-list' },
+      { key: 'customer-master', title: 'Customer Master', icon: 'briefcase', screen: 'customer-list' },
+      ...tiles,
+    ];
+  }
+
+  if (role === 'admin' || role === 'technical_manager') {
+    return [
+      { key: 'register-user', title: 'Register User', icon: 'user-plus', screen: 'register-user' },
+      { key: 'customer-master', title: 'Customer Master', icon: 'briefcase', screen: 'customer-list' },
+      { key: 'master-equipment', title: 'Master Equipment List', icon: 'settings', screen: 'equipment-list' },
+      ...tiles,
+    ];
+  }
+
+  return tiles;
+}
 
 function DashboardTile({ tile, onPress }) {
   return (
@@ -28,6 +49,7 @@ function DashboardTile({ tile, onPress }) {
 }
 
 export default function DashboardScreen({ user, onNavigate, onLogout, isLoggingOut }) {
+  const visibleTiles = getTiles(user);
   return (
     <View style={dashboardStyles.screen}>
       <View style={dashboardStyles.dashboardHeading}>
@@ -37,7 +59,7 @@ export default function DashboardScreen({ user, onNavigate, onLogout, isLoggingO
         ) : null}
       </View>
       <View style={dashboardStyles.tileGrid}>
-        {tiles.map((tile) => (
+        {visibleTiles.map((tile) => (
           <DashboardTile key={tile.key} tile={tile} onPress={onNavigate} />
         ))}
       </View>

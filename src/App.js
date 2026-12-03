@@ -20,8 +20,15 @@ import FeatureStrip from './components/FeatureStrip';
 import LoginPanel from './components/LoginPanel';
 import ProfileScreen from './components/ProfileScreen';
 import RoleScreen from './components/RoleScreen';
+import NewCustomerScreen from './components/NewCustomerScreen';
+import MasterEquipmentList from './components/MasterEquipmentList';
+import MasterEquipmentForm from './components/MasterEquipmentForm';
+import MasterEquipmentDetails from './components/MasterEquipmentDetails';
+import CustomerMasterList from './components/CustomerMasterList';
+import CustomerMasterDetails from './components/CustomerMasterDetails';
 import ThemePopup from './components/ThemePopup';
-import { clearSession, loadSession } from './services/sessionStorage';
+import LogoLoader from './components/LogoLoader';
+import { clearSession, loadSession, saveSession } from './services/sessionStorage';
 import styles from './styles';
 import dashboardStyles from './styles/dashboardStyles';
 
@@ -40,7 +47,12 @@ export default function App() {
   const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [screen, setScreen] = useState('login');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isLoginLoading, setIsLoginLoading] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
+  const [equipmentId, setEquipmentId] = useState(null);
+  const [equipmentMode, setEquipmentMode] = useState('add');
+  const [customerId, setCustomerId] = useState(null);
+  const [customerMode, setCustomerMode] = useState('add');
 
   useEffect(() => {
     let isMounted = true;
@@ -72,6 +84,7 @@ export default function App() {
   };
 
   const onLogout = async () => {
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
       await clearSession();
@@ -83,6 +96,11 @@ export default function App() {
     } finally {
       setIsLoggingOut(false);
     }
+  };
+
+  const onSessionUpdate = (updatedSession) => {
+    setSession(updatedSession);
+    saveSession(updatedSession).catch(() => {});
   };
 
   const screenTitles = {
@@ -100,7 +118,13 @@ export default function App() {
       </View>
     );
   } else if (screen === 'login' || !session) {
-    currentScreen = <LoginPanel compact={narrow} onLoginSuccess={onLoginSuccess} />;
+    currentScreen = (
+      <LoginPanel
+        compact={narrow}
+        onLoginSuccess={onLoginSuccess}
+        onLoadingChange={setIsLoginLoading}
+      />
+    );
   } else if (screen === 'dashboard') {
     currentScreen = (
       <DashboardScreen
@@ -116,6 +140,155 @@ export default function App() {
         session={session}
         isLoading={isRestoringSession}
         onBack={() => setScreen('dashboard')}
+      />
+    );
+  } else if (screen === 'new-customer') {
+    const role = session?.user?.user_type;
+    if (role !== 'admin' && role !== 'technical_manager') {
+      currentScreen = (
+        <DashboardScreen
+          user={session.user}
+          onNavigate={setScreen}
+          onLogout={onLogout}
+          isLoggingOut={isLoggingOut}
+        />
+      );
+    } else {
+      currentScreen = (
+        <NewCustomerScreen
+          session={session}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen('dashboard')}
+          onUnauthorized={() => {
+            setSession(null);
+            setScreen('login');
+          }}
+        />
+      );
+    }
+  } else if (screen === 'customer-list') {
+    currentScreen = (
+      <CustomerMasterList
+        session={session}
+        onSessionUpdate={onSessionUpdate}
+        onBack={() => setScreen('dashboard')}
+        onAdd={() => {
+          setCustomerMode('add');
+          setCustomerId(null);
+          setScreen('customer-form');
+        }}
+        onView={(id) => {
+          setCustomerId(id);
+          setScreen('customer-details');
+        }}
+        onUnauthorized={() => {
+          setSession(null);
+          setScreen('login');
+        }}
+      />
+    );
+  } else if (screen === 'customer-form') {
+    if (session?.user?.user_type === 'calibration_engineer') {
+      setScreen('customer-list');
+    } else {
+      currentScreen = (
+        <NewCustomerScreen
+          session={session}
+          customerId={customerMode === 'edit' ? customerId : null}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen(customerMode === 'edit' ? 'customer-details' : 'customer-list')}
+          onUnauthorized={() => {
+            setSession(null);
+            setScreen('login');
+          }}
+        />
+      );
+    }
+  } else if (screen === 'customer-details') {
+    currentScreen = (
+      <CustomerMasterDetails
+        session={session}
+        customerId={customerId}
+        onSessionUpdate={onSessionUpdate}
+        onBack={() => setScreen('customer-list')}
+        onEdit={() => {
+          setCustomerMode('edit');
+          setScreen('customer-form');
+        }}
+        onUnauthorized={() => {
+          setSession(null);
+          setScreen('login');
+        }}
+      />
+    );
+  } else if (screen === 'equipment-list') {
+    currentScreen = (
+      <MasterEquipmentList
+        session={session}
+        onSessionUpdate={onSessionUpdate}
+        onBack={() => setScreen('dashboard')}
+        onAdd={() => {
+          setEquipmentMode('add');
+          setEquipmentId(null);
+          setScreen('equipment-form');
+        }}
+        onView={(id) => {
+          setEquipmentId(id);
+          setScreen('equipment-details');
+        }}
+        onUnauthorized={() => {
+          setSession(null);
+          setScreen('login');
+        }}
+      />
+    );
+  } else if (screen === 'equipment-form') {
+    if (session?.user?.user_type === 'calibration_engineer') {
+      currentScreen = (
+        <MasterEquipmentList
+          session={session}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen('dashboard')}
+          onAdd={() => setScreen('equipment-list')}
+          onView={(id) => {
+            setEquipmentId(id);
+            setScreen('equipment-details');
+          }}
+          onUnauthorized={() => {
+            setSession(null);
+            setScreen('login');
+          }}
+        />
+      );
+    } else {
+      currentScreen = (
+        <MasterEquipmentForm
+          session={session}
+          equipmentId={equipmentMode === 'edit' ? equipmentId : null}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen(equipmentMode === 'edit' ? 'equipment-details' : 'equipment-list')}
+          onUnauthorized={() => {
+            setSession(null);
+            setScreen('login');
+          }}
+        />
+      );
+    }
+  } else if (screen === 'equipment-details') {
+    currentScreen = (
+      <MasterEquipmentDetails
+        session={session}
+        equipmentId={equipmentId}
+        onSessionUpdate={onSessionUpdate}
+        onBack={() => setScreen('equipment-list')}
+        onEdit={() => {
+          setEquipmentMode('edit');
+          setScreen('equipment-form');
+        }}
+        onUnauthorized={() => {
+          setSession(null);
+          setScreen('login');
+        }}
       />
     );
   } else {
@@ -178,6 +351,7 @@ export default function App() {
         message={popupMessage}
         onDismiss={() => setPopupMessage('')}
       />
+      <LogoLoader visible={isRestoringSession || isLoginLoading || isLoggingOut} />
     </SafeAreaView>
   );
 }

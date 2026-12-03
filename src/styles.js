@@ -295,6 +295,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     outlineStyle: 'none',
   },
+  loginInputError: {
+    borderColor: '#c43d4b',
+    backgroundColor: '#fffafb',
+  },
+  loginFieldError: {
+    color: '#b52e3b',
+    fontSize: 12,
+    marginTop: -10,
+    marginBottom: 8,
+    marginLeft: 66,
+  },
+  loginFormError: {
+    color: '#b52e3b',
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#f0b8bd',
+    borderRadius: 8,
+    backgroundColor: '#fff4f5',
+    textAlign: 'center',
+  },
   eyeButton: {
     position: 'absolute',
     right: 14,
@@ -357,6 +380,8 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 29,
     fontWeight: '800',
+    paddingHorizontal: 8,
+    textAlign: 'center',
   },
   featureStrip: {
     minHeight: 148,
