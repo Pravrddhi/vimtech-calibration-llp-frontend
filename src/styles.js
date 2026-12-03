@@ -357,6 +357,8 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 29,
     fontWeight: '800',
+    paddingHorizontal: 8,
+    textAlign: 'center',
   },
   featureStrip: {
     minHeight: 148,
