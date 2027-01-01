@@ -6,6 +6,8 @@ import dashboardStyles from '../styles/dashboardStyles';
 import { deleteEquipment, getEquipment, setEquipmentStatus } from '../services/masterEquipment';
 import ThemePopup from './ThemePopup';
 import ConfirmDialog from './ConfirmDialog';
+import Can from '../permissions/Can';
+import usePermissions from '../permissions/usePermissions';
 
 const SECTIONS = [
   ['Equipment Information', [
@@ -28,7 +30,7 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
   const [isAction, setIsAction] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
   const [pendingAction, setPendingAction] = useState(null);
-  const role = session?.user?.user_type;
+  const { can, refreshPermissions } = usePermissions();
 
   const load = async () => {
     setIsLoading(true);
@@ -37,6 +39,7 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
     } catch (error) {
       setPopupMessage(error.message);
       if (error.status === 401) onUnauthorized();
+      if (error.status === 403) refreshPermissions();
     } finally {
       setIsLoading(false);
     }
@@ -46,6 +49,8 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
 
   const changeStatus = () => {
     const nextActive = !record.is_active;
+    const requiredAction = nextActive ? 'activate_equipment' : 'deactivate_equipment';
+    if (!can('master_equipment', requiredAction)) return;
     setPendingAction({
       type: 'status',
       isActive: nextActive,
@@ -57,6 +62,7 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
   };
 
   const deleteRecord = () => {
+    if (!can('master_equipment', 'delete_equipment')) return;
     setPendingAction({
       type: 'delete',
       title: 'Delete equipment record?',
@@ -68,6 +74,17 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
 
   const confirmAction = async () => {
     if (!pendingAction || isAction) return;
+    const requiredAction =
+      pendingAction.type === 'delete'
+        ? 'delete_equipment'
+        : pendingAction.isActive
+          ? 'activate_equipment'
+          : 'deactivate_equipment';
+    if (!can('master_equipment', requiredAction)) {
+      setPendingAction(null);
+      setPopupMessage('Access denied.');
+      return;
+    }
     setIsAction(true);
     try {
       if (pendingAction.type === 'status') {
@@ -84,6 +101,7 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
       setPendingAction(null);
       setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
       if (error.status === 401) onUnauthorized();
+      if (error.status === 403) refreshPermissions();
     } finally {
       setIsAction(false);
     }
@@ -124,17 +142,35 @@ export default function MasterEquipmentDetails({ session, equipmentId, onSession
               </View>
             ))}
           </View>
-          {!isAction && (role === 'admin' || role === 'technical_manager') ? (
-            <View style={dashboardStyles.formActions}>
-              <Pressable accessibilityRole="button" onPress={onEdit} style={dashboardStyles.cancelButton}><Text style={dashboardStyles.cancelButtonText}>Edit</Text></Pressable>
-            </View>
+          {!isAction ? (
+            <Can module="master_equipment" action="update_equipment">
+              <View style={dashboardStyles.formActions}>
+                <Pressable accessibilityRole="button" onPress={onEdit} style={dashboardStyles.cancelButton}>
+                  <Text style={dashboardStyles.cancelButtonText}>Edit</Text>
+                </Pressable>
+              </View>
+            </Can>
           ) : null}
-          {role === 'admin' ? (
-            <View style={dashboardStyles.formActions}>
-              <Pressable accessibilityRole="button" onPress={changeStatus} disabled={isAction} style={[dashboardStyles.cancelButton, isAction && dashboardStyles.actionDisabled]}><Text style={dashboardStyles.cancelButtonText}>{record.is_active ? 'Deactivate' : 'Activate'}</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={deleteRecord} disabled={isAction} style={[dashboardStyles.deleteButton, isAction && dashboardStyles.actionDisabled]}><Text style={dashboardStyles.deleteButtonText}>Delete</Text></Pressable>
-            </View>
-          ) : null}
+          <View style={dashboardStyles.formActions}>
+            {record.is_active ? (
+              <Can module="master_equipment" action="deactivate_equipment">
+                <Pressable accessibilityRole="button" onPress={changeStatus} disabled={isAction} style={[dashboardStyles.cancelButton, isAction && dashboardStyles.actionDisabled]}>
+                  <Text style={dashboardStyles.cancelButtonText}>Deactivate</Text>
+                </Pressable>
+              </Can>
+            ) : (
+              <Can module="master_equipment" action="activate_equipment">
+                <Pressable accessibilityRole="button" onPress={changeStatus} disabled={isAction} style={[dashboardStyles.cancelButton, isAction && dashboardStyles.actionDisabled]}>
+                  <Text style={dashboardStyles.cancelButtonText}>Activate</Text>
+                </Pressable>
+              </Can>
+            )}
+            <Can module="master_equipment" action="delete_equipment">
+              <Pressable accessibilityRole="button" onPress={deleteRecord} disabled={isAction} style={[dashboardStyles.deleteButton, isAction && dashboardStyles.actionDisabled]}>
+                <Text style={dashboardStyles.deleteButtonText}>Delete</Text>
+              </Pressable>
+            </Can>
+          </View>
         </ScrollView>
       )}
       <ConfirmDialog

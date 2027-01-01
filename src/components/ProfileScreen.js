@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import dashboardStyles from '../styles/dashboardStyles';
+import usePermissions from '../permissions/usePermissions';
+import AppButton from './AppButton';
 
 const userFields = [
   ['id', 'User ID'],
@@ -21,6 +23,9 @@ function formatValue(value) {
 }
 
 export default function ProfileScreen({ session, isLoading, onBack }) {
+  const { refreshPermissions, isPermissionsLoading } = usePermissions();
+  const [refreshMessage, setRefreshMessage] = useState('');
+
   const rows = userFields
     .map(([key, label]) => [label, session?.user?.[key]])
     .filter(
@@ -29,6 +34,16 @@ export default function ProfileScreen({ session, isLoading, onBack }) {
         value !== null &&
         !(typeof value === 'string' && value.trim() === ''),
     );
+
+  const handleRefreshPermissions = async () => {
+    setRefreshMessage('');
+    const ok = await refreshPermissions(session);
+    setRefreshMessage(
+      ok
+        ? 'Permissions refreshed successfully.'
+        : 'Unable to refresh permissions right now.',
+    );
+  };
 
   return (
     <View style={dashboardStyles.screen}>
@@ -75,6 +90,19 @@ export default function ProfileScreen({ session, isLoading, onBack }) {
               <Text selectable style={dashboardStyles.profileValue}>{formatValue(value)}</Text>
             </View>
           ))}
+          <View style={{ paddingVertical: 16, borderTopWidth: 1, borderTopColor: '#e2f3f6', alignItems: 'flex-end', gap: 8 }}>
+            <AppButton
+              label="Refresh Permissions"
+              icon="refresh-cw"
+              variant="outline"
+              loading={isPermissionsLoading}
+              onPress={handleRefreshPermissions}
+              style={{ alignSelf: 'flex-end' }}
+            />
+            {refreshMessage ? (
+              <Text style={dashboardStyles.tableMetaText}>{refreshMessage}</Text>
+            ) : null}
+          </View>
         </View>
       )}
     </View>

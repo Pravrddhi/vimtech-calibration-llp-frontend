@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -26,15 +26,22 @@ import MasterEquipmentForm from './components/MasterEquipmentForm';
 import MasterEquipmentDetails from './components/MasterEquipmentDetails';
 import CustomerMasterList from './components/CustomerMasterList';
 import CustomerMasterDetails from './components/CustomerMasterDetails';
+import WorkOrderList from './modules/work-orders/pages/WorkOrderList';
+import WorkOrderForm from './modules/work-orders/pages/WorkOrderForm';
+import WorkOrderDetails from './modules/work-orders/pages/WorkOrderDetails';
 import ThemePopup from './components/ThemePopup';
 import LogoLoader from './components/LogoLoader';
+import PermissionProvider from './permissions/PermissionProvider';
+import PermissionRoute from './permissions/PermissionRoute';
+import AccessDeniedScreen from './permissions/AccessDeniedScreen';
+import usePermissions from './permissions/usePermissions';
 import { clearSession, loadSession, saveSession } from './services/sessionStorage';
 import styles from './styles';
 import dashboardStyles from './styles/dashboardStyles';
 
 const labImage = require('../assets/laboratory-scene.jpg');
 
-export default function App() {
+function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
   const { width } = useWindowDimensions();
   const compact = width < 1024;
   const narrow = width < 420;
@@ -43,7 +50,19 @@ export default function App() {
     LeagueSpartan: LeagueSpartan_900Black,
     Montserrat: Montserrat_500Medium,
   });
-  const [session, setSession] = useState(null);
+
+  const {
+    user: permissionUser,
+    permissions,
+    isPermissionsLoading,
+    permissionsLoaded,
+    permissionsError,
+    permissionsErrorStatus,
+    loadPermissions,
+    refreshPermissions,
+    clearPermissions,
+  } = usePermissions();
+
   const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [screen, setScreen] = useState('login');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -53,18 +72,36 @@ export default function App() {
   const [equipmentMode, setEquipmentMode] = useState('add');
   const [customerId, setCustomerId] = useState(null);
   const [customerMode, setCustomerMode] = useState('add');
+  const [workOrderId, setWorkOrderId] = useState(null);
+  const [workOrderMode, setWorkOrderMode] = useState('add');
+  const [workOrderNotice, setWorkOrderNotice] = useState('');
+  const [workOrderListNotice, setWorkOrderListNotice] = useState('');
 
   useEffect(() => {
     let isMounted = true;
 
     loadSession()
-      .then((savedSession) => {
+      .then(async (savedSession) => {
         if (!isMounted) return;
+        if (!savedSession) {
+          clearPermissions();
+          setSession(null);
+          setScreen('login');
+          return;
+        }
         setSession(savedSession);
-        if (savedSession) setScreen('dashboard');
+        const ok = await loadPermissions(savedSession);
+        if (!isMounted) return;
+        if (ok) {
+          setScreen('dashboard');
+        }
       })
       .catch((error) => {
-        if (isMounted) setPopupMessage(error.message);
+        if (!isMounted) return;
+        clearPermissions();
+        setSession(null);
+        setScreen('login');
+        setPopupMessage(error.message);
       })
       .finally(() => {
         if (isMounted) setIsRestoringSession(false);
@@ -73,14 +110,37 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [clearPermissions, loadPermissions, setSession]);
+
+  const isInactiveUserError = permissionsErrorStatus === 403 && Boolean(permissionsError);
+
+  useEffect(() => {
+    if (!isRestoringSession && !session && !isInactiveUserError && screen !== 'login') {
+      setScreen('login');
+    }
+  }, [isInactiveUserError, isRestoringSession, screen, session]);
 
   if (fontError) throw fontError;
   if (!fontsLoaded) return null;
 
-  const onLoginSuccess = (nextSession) => {
+  const activeSession = session
+    ? {
+        ...session,
+        user: permissionUser || session.user,
+      }
+    : null;
+
+  const onLoginSuccess = async (nextSession) => {
+    setIsLoginLoading(true);
     setSession(nextSession);
-    setScreen('dashboard');
+    try {
+      const ok = await loadPermissions(nextSession);
+      if (ok) {
+        setScreen('dashboard');
+      }
+    } finally {
+      setIsLoginLoading(false);
+    }
   };
 
   const onLogout = async () => {
@@ -88,36 +148,59 @@ export default function App() {
     setIsLoggingOut(true);
     try {
       await clearSession();
+      clearPermissions();
       setSession(null);
       setScreen('login');
       setPopupMessage('You have been logged out.');
     } catch (error) {
-      setPopupMessage(error instanceof Error ? error.message : 'Unable to clear the login session.');
+      setPopupMessage(
+        error instanceof Error ? error.message : 'Unable to clear the login session.',
+      );
     } finally {
       setIsLoggingOut(false);
     }
   };
 
-  const onSessionUpdate = (updatedSession) => {
-    setSession(updatedSession);
-    saveSession(updatedSession).catch(() => {});
+  const handleUnauthorized = () => {
+    clearPermissions();
+    onUnauthorized();
+    setScreen('login');
   };
 
-  const screenTitles = {
-    technical: 'Technical Manager',
-    engineer: 'Calibration Engineer',
-    admin: 'Administration Executive',
-  };
+  const goDashboard = () => setScreen('dashboard');
+
+  const isInitializing =
+    isRestoringSession ||
+    (Boolean(session) && isPermissionsLoading && !permissionsLoaded && screen !== 'login');
+  const isLoginView =
+    !isInitializing &&
+    !isInactiveUserError &&
+    ((screen === 'login' && !permissionsError) || !activeSession);
 
   let currentScreen;
-  if (isRestoringSession) {
+  if (isInitializing) {
     currentScreen = (
       <View style={dashboardStyles.profileState}>
         <ActivityIndicator size="large" color="#0785A5" />
-        <Text style={dashboardStyles.profileStateText}>Restoring session…</Text>
+        <Text style={dashboardStyles.profileStateText}>
+          {isRestoringSession ? 'Restoring session…' : 'Loading permissions…'}
+        </Text>
       </View>
     );
-  } else if (screen === 'login' || !session) {
+  } else if (isInactiveUserError) {
+    currentScreen = (
+      <AccessDeniedScreen
+        title="Account Inactive"
+        message={permissionsError}
+        onBack={() => {
+          clearPermissions();
+          setSession(null);
+          setScreen('login');
+        }}
+        backLabel="Return to Login"
+      />
+    );
+  } else if (isLoginView) {
     currentScreen = (
       <LoginPanel
         compact={narrow}
@@ -125,180 +208,314 @@ export default function App() {
         onLoadingChange={setIsLoginLoading}
       />
     );
+  } else if (permissionsError || !permissionsLoaded || !permissions) {
+    currentScreen = (
+      <AccessDeniedScreen
+        title="Unable to Load Permissions"
+        message={
+          permissionsError ||
+          'Permissions could not be loaded from the server. Please retry or log out.'
+        }
+        onRetry={() => loadPermissions(activeSession).then((ok) => ok && setScreen('dashboard'))}
+        retryLabel="Retry"
+        isRetrying={isPermissionsLoading}
+        onLogout={onLogout}
+      />
+    );
   } else if (screen === 'dashboard') {
     currentScreen = (
-      <DashboardScreen
-        user={session.user}
-        onNavigate={setScreen}
+      <PermissionRoute
+        module="dashboard"
+        action="view_dashboard"
         onLogout={onLogout}
-        isLoggingOut={isLoggingOut}
-      />
-    );
-  } else if (screen === 'profile') {
-    currentScreen = (
-      <ProfileScreen
-        session={session}
-        isLoading={isRestoringSession}
-        onBack={() => setScreen('dashboard')}
-      />
-    );
-  } else if (screen === 'new-customer') {
-    const role = session?.user?.user_type;
-    if (role !== 'admin' && role !== 'technical_manager') {
-      currentScreen = (
+      >
         <DashboardScreen
-          user={session.user}
+          user={activeSession.user}
           onNavigate={setScreen}
           onLogout={onLogout}
           isLoggingOut={isLoggingOut}
         />
-      );
-    } else {
-      currentScreen = (
-        <NewCustomerScreen
-          session={session}
-          onSessionUpdate={onSessionUpdate}
-          onBack={() => setScreen('dashboard')}
-          onUnauthorized={() => {
-            setSession(null);
-            setScreen('login');
-          }}
+      </PermissionRoute>
+    );
+  } else if (screen === 'profile') {
+    currentScreen = (
+      <PermissionRoute
+        module="user_management"
+        action="view_profile"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <ProfileScreen
+          session={activeSession}
+          isLoading={isRestoringSession}
+          onBack={goDashboard}
         />
-      );
-    }
+      </PermissionRoute>
+    );
+  } else if (screen === 'register-user') {
+    currentScreen = (
+      <PermissionRoute
+        module="user_management"
+        action="create_user"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <RoleScreen
+          title="Register User"
+          onBack={goDashboard}
+        />
+      </PermissionRoute>
+    );
+  } else if (screen === 'new-customer') {
+    currentScreen = (
+      <PermissionRoute
+        module="customer_master"
+        action="create_customer"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <NewCustomerScreen
+          session={activeSession}
+          onSessionUpdate={onSessionUpdate}
+          onBack={goDashboard}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
+    );
   } else if (screen === 'customer-list') {
     currentScreen = (
-      <CustomerMasterList
-        session={session}
-        onSessionUpdate={onSessionUpdate}
-        onBack={() => setScreen('dashboard')}
-        onAdd={() => {
-          setCustomerMode('add');
-          setCustomerId(null);
-          setScreen('customer-form');
-        }}
-        onView={(id) => {
-          setCustomerId(id);
-          setScreen('customer-details');
-        }}
-        onUnauthorized={() => {
-          setSession(null);
-          setScreen('login');
-        }}
-      />
+      <PermissionRoute
+        module="customer_master"
+        action="view_customer"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <CustomerMasterList
+          session={activeSession}
+          onSessionUpdate={onSessionUpdate}
+          onBack={goDashboard}
+          onAdd={() => {
+            setCustomerMode('add');
+            setCustomerId(null);
+            setScreen('customer-form');
+          }}
+          onView={(id) => {
+            setCustomerId(id);
+            setScreen('customer-details');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
     );
   } else if (screen === 'customer-form') {
-    if (session?.user?.user_type === 'calibration_engineer') {
-      setScreen('customer-list');
-    } else {
-      currentScreen = (
+    currentScreen = (
+      <PermissionRoute
+        module="customer_master"
+        action={customerMode === 'edit' ? 'update_customer' : 'create_customer'}
+        onBack={() => setScreen(customerMode === 'edit' ? 'customer-details' : 'customer-list')}
+        backLabel="Go Back"
+        onLogout={onLogout}
+      >
         <NewCustomerScreen
-          session={session}
+          session={activeSession}
           customerId={customerMode === 'edit' ? customerId : null}
           onSessionUpdate={onSessionUpdate}
           onBack={() => setScreen(customerMode === 'edit' ? 'customer-details' : 'customer-list')}
-          onUnauthorized={() => {
-            setSession(null);
-            setScreen('login');
-          }}
+          onUnauthorized={handleUnauthorized}
         />
-      );
-    }
+      </PermissionRoute>
+    );
   } else if (screen === 'customer-details') {
     currentScreen = (
-      <CustomerMasterDetails
-        session={session}
-        customerId={customerId}
-        onSessionUpdate={onSessionUpdate}
+      <PermissionRoute
+        module="customer_master"
+        action="view_customer"
         onBack={() => setScreen('customer-list')}
-        onEdit={() => {
-          setCustomerMode('edit');
-          setScreen('customer-form');
-        }}
-        onUnauthorized={() => {
-          setSession(null);
-          setScreen('login');
-        }}
-      />
+        backLabel="Back to Customers"
+        onLogout={onLogout}
+      >
+        <CustomerMasterDetails
+          session={activeSession}
+          customerId={customerId}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen('customer-list')}
+          onEdit={() => {
+            setCustomerMode('edit');
+            setScreen('customer-form');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
     );
   } else if (screen === 'equipment-list') {
     currentScreen = (
-      <MasterEquipmentList
-        session={session}
-        onSessionUpdate={onSessionUpdate}
-        onBack={() => setScreen('dashboard')}
-        onAdd={() => {
-          setEquipmentMode('add');
-          setEquipmentId(null);
-          setScreen('equipment-form');
-        }}
-        onView={(id) => {
-          setEquipmentId(id);
-          setScreen('equipment-details');
-        }}
-        onUnauthorized={() => {
-          setSession(null);
-          setScreen('login');
-        }}
-      />
-    );
-  } else if (screen === 'equipment-form') {
-    if (session?.user?.user_type === 'calibration_engineer') {
-      currentScreen = (
+      <PermissionRoute
+        module="master_equipment"
+        action="view_equipment"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
         <MasterEquipmentList
-          session={session}
+          session={activeSession}
           onSessionUpdate={onSessionUpdate}
-          onBack={() => setScreen('dashboard')}
-          onAdd={() => setScreen('equipment-list')}
+          onBack={goDashboard}
+          onAdd={() => {
+            setEquipmentMode('add');
+            setEquipmentId(null);
+            setScreen('equipment-form');
+          }}
           onView={(id) => {
             setEquipmentId(id);
             setScreen('equipment-details');
           }}
-          onUnauthorized={() => {
-            setSession(null);
-            setScreen('login');
-          }}
+          onUnauthorized={handleUnauthorized}
         />
-      );
-    } else {
-      currentScreen = (
+      </PermissionRoute>
+    );
+  } else if (screen === 'equipment-form') {
+    currentScreen = (
+      <PermissionRoute
+        module="master_equipment"
+        action={equipmentMode === 'edit' ? 'update_equipment' : 'create_equipment'}
+        onBack={() => setScreen(equipmentMode === 'edit' ? 'equipment-details' : 'equipment-list')}
+        backLabel="Go Back"
+        onLogout={onLogout}
+      >
         <MasterEquipmentForm
-          session={session}
+          session={activeSession}
           equipmentId={equipmentMode === 'edit' ? equipmentId : null}
           onSessionUpdate={onSessionUpdate}
           onBack={() => setScreen(equipmentMode === 'edit' ? 'equipment-details' : 'equipment-list')}
-          onUnauthorized={() => {
-            setSession(null);
-            setScreen('login');
-          }}
+          onUnauthorized={handleUnauthorized}
         />
-      );
-    }
+      </PermissionRoute>
+    );
   } else if (screen === 'equipment-details') {
     currentScreen = (
-      <MasterEquipmentDetails
-        session={session}
-        equipmentId={equipmentId}
-        onSessionUpdate={onSessionUpdate}
+      <PermissionRoute
+        module="master_equipment"
+        action="view_equipment"
         onBack={() => setScreen('equipment-list')}
-        onEdit={() => {
-          setEquipmentMode('edit');
-          setScreen('equipment-form');
-        }}
-        onUnauthorized={() => {
-          setSession(null);
-          setScreen('login');
-        }}
-      />
+        backLabel="Back to Equipment"
+        onLogout={onLogout}
+      >
+        <MasterEquipmentDetails
+          session={activeSession}
+          equipmentId={equipmentId}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen('equipment-list')}
+          onEdit={() => {
+            setEquipmentMode('edit');
+            setScreen('equipment-form');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
+    );
+  } else if (screen === 'work-order-list') {
+    currentScreen = (
+      <PermissionRoute
+        module="work_orders"
+        action="view_work_order"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <WorkOrderList
+          session={activeSession}
+          onSessionUpdate={onSessionUpdate}
+          onBack={goDashboard}
+          initialNotice={workOrderListNotice}
+          onClearNotice={() => setWorkOrderListNotice('')}
+          onAdd={() => {
+            setWorkOrderMode('add');
+            setWorkOrderId(null);
+            setScreen('work-order-form');
+          }}
+          onView={(id) => {
+            setWorkOrderId(id);
+            setWorkOrderNotice('');
+            setScreen('work-order-details');
+          }}
+          onEdit={(id) => {
+            setWorkOrderId(id);
+            setWorkOrderMode('edit');
+            setScreen('work-order-form');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
+    );
+  } else if (screen === 'work-order-form') {
+    currentScreen = (
+      <PermissionRoute
+        module="work_orders"
+        action={workOrderMode === 'edit' ? 'update_work_order' : 'create_work_order'}
+        onBack={() => setScreen(workOrderMode === 'edit' ? 'work-order-details' : 'work-order-list')}
+        backLabel="Go Back"
+        onLogout={onLogout}
+      >
+        <WorkOrderForm
+          session={activeSession}
+          workOrderId={workOrderMode === 'edit' ? workOrderId : null}
+          onSessionUpdate={onSessionUpdate}
+          onBack={() => setScreen(workOrderMode === 'edit' ? 'work-order-details' : 'work-order-list')}
+          onSaved={(savedRecord, message) => {
+            if (savedRecord?.id) {
+              setWorkOrderId(savedRecord.id);
+              setWorkOrderNotice(message || 'Work Order saved successfully.');
+              setScreen('work-order-details');
+            } else {
+              setWorkOrderListNotice(message || 'Work Order saved successfully.');
+              setScreen('work-order-list');
+            }
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
+    );
+  } else if (screen === 'work-order-details') {
+    currentScreen = (
+      <PermissionRoute
+        module="work_orders"
+        action="view_work_order"
+        onBack={() => setScreen('work-order-list')}
+        backLabel="Back to Work Orders"
+        onLogout={onLogout}
+      >
+        <WorkOrderDetails
+          session={activeSession}
+          workOrderId={workOrderId}
+          onSessionUpdate={onSessionUpdate}
+          initialNotice={workOrderNotice}
+          onClearNotice={() => setWorkOrderNotice('')}
+          onBack={() => setScreen('work-order-list')}
+          onEdit={() => {
+            setWorkOrderMode('edit');
+            setScreen('work-order-form');
+          }}
+          onDeleted={(message) => {
+            setWorkOrderId(null);
+            setWorkOrderListNotice(message || 'Work Order deleted successfully.');
+            setScreen('work-order-list');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      </PermissionRoute>
     );
   } else {
     currentScreen = (
-      <RoleScreen
-        title={screenTitles[screen] || 'Dashboard'}
-        onBack={() => setScreen('dashboard')}
+      <AccessDeniedScreen
+        title="Page Not Found"
+        message="The requested screen is unavailable."
+        onBack={goDashboard}
+        backLabel="Back to Dashboard"
+        onRetry={() => refreshPermissions()}
+        onLogout={onLogout}
       />
     );
   }
+
+  const showLoginLayout = isLoginView;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -313,7 +530,7 @@ export default function App() {
             <Brand compact={compact} narrow={narrow} />
           </View>
 
-          {screen === 'login' && !session && !isRestoringSession ? (
+          {showLoginLayout ? (
             <View style={[styles.mainContent, compact && styles.mainContentCompact]}>
               <View style={[styles.visualPanel, compact && styles.visualPanelCompact]}>
                 <ImageBackground
@@ -343,7 +560,7 @@ export default function App() {
             </View>
           )}
 
-          {screen === 'login' && !session && !isRestoringSession ? <FeatureStrip compact={compact} /> : null}
+          {showLoginLayout ? <FeatureStrip compact={compact} /> : null}
         </View>
       </ScrollView>
       <ThemePopup
@@ -351,7 +568,41 @@ export default function App() {
         message={popupMessage}
         onDismiss={() => setPopupMessage('')}
       />
-      <LogoLoader visible={isRestoringSession || isLoginLoading || isLoggingOut} />
+      <LogoLoader visible={isInitializing || isLoginLoading || isLoggingOut} />
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  const [session, setSession] = useState(null);
+
+  const onSessionUpdate = useCallback((updatedSession) => {
+    setSession(updatedSession);
+    saveSession(updatedSession).catch(() => {});
+  }, []);
+
+  const onUnauthorized = useCallback(() => {
+    clearSession().catch(() => {});
+    setSession(null);
+  }, []);
+
+  const onInactiveUser = useCallback(() => {
+    clearSession().catch(() => {});
+    setSession(null);
+  }, []);
+
+  return (
+    <PermissionProvider
+      onSessionUpdate={onSessionUpdate}
+      onUnauthorized={onUnauthorized}
+      onInactiveUser={onInactiveUser}
+    >
+      <AppContent
+        session={session}
+        setSession={setSession}
+        onSessionUpdate={onSessionUpdate}
+        onUnauthorized={onUnauthorized}
+      />
+    </PermissionProvider>
   );
 }

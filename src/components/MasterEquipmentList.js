@@ -7,6 +7,8 @@ import { listEquipment } from '../services/masterEquipment';
 import ThemePopup from './ThemePopup';
 import UniversalDateField from './UniversalDateField';
 import AppButton from './AppButton';
+import Can from '../permissions/Can';
+import usePermissions from '../permissions/usePermissions';
 
 const COLUMNS = [
   ['id', 'S. No.'],
@@ -25,7 +27,7 @@ const COLUMNS = [
 ];
 
 export default function MasterEquipmentList({ session, onSessionUpdate, onBack, onAdd, onView, onUnauthorized }) {
-  const role = session?.user?.user_type;
+  const { refreshPermissions } = usePermissions();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [equipmentName, setEquipmentName] = useState('');
@@ -59,6 +61,7 @@ export default function MasterEquipmentList({ session, onSessionUpdate, onBack, 
     } catch (error) {
       setPopupMessage(error.message);
       if (error.status === 401) onUnauthorized();
+      if (error.status === 403) refreshPermissions();
     } finally {
       setIsLoading(false);
     }
@@ -97,11 +100,11 @@ export default function MasterEquipmentList({ session, onSessionUpdate, onBack, 
         <Text style={dashboardStyles.screenTitle}>Master Equipment List</Text>
       </View>
 
-      {(role === 'admin' || role === 'technical_manager') ? (
+      <Can module="master_equipment" action="create_equipment">
         <View style={dashboardStyles.listToolbar}>
           <AppButton label="Add Equipment" icon="plus" onPress={onAdd} />
         </View>
-      ) : null}
+      </Can>
 
       <View style={dashboardStyles.filterPanel}>
         <View style={dashboardStyles.filterGrid}>

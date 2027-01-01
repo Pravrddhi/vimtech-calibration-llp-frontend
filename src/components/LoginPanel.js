@@ -2,14 +2,11 @@ import React, { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { roles } from '../constants/content';
 import styles from '../styles';
-import RoleCard from './RoleCard';
 import { loginWithPassword } from '../services/auth';
 import { saveSession } from '../services/sessionStorage';
 
 export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange }) {
-  const [role, setRole] = useState('engineer');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -21,7 +18,6 @@ export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange })
   const onLogin = async () => {
     if (isSubmitting) return;
     const nextErrors = {};
-    if (!role) nextErrors.role = 'Select your role to continue.';
     if (!username.trim()) nextErrors.username = 'Enter your username or employee ID.';
     if (!password) nextErrors.password = 'Enter your password.';
     setErrors(nextErrors);
@@ -31,7 +27,7 @@ export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange })
     setIsSubmitting(true);
     onLoadingChange?.(true);
     try {
-      const result = await loginWithPassword(username.trim(), password, role);
+      const result = await loginWithPassword(username.trim(), password);
       const nextSession = {
         user: result.user,
         access: result.access,
@@ -54,24 +50,7 @@ export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange })
         Login to Laboratory Management System
       </Text>
       <View style={styles.headingUnderline} />
-      <Text style={styles.panelSubheading}>Select your role to continue</Text>
-
-      <View style={styles.rolesRow}>
-        {roles.map((item) => (
-          <RoleCard
-            key={item.key}
-            role={item}
-            selected={role === item.key}
-            onPress={() => {
-              setRole(item.key);
-              setErrors((current) => ({ ...current, role: undefined }));
-              setFormError('');
-            }}
-            compact={compact}
-          />
-        ))}
-      </View>
-      {errors.role ? <Text style={styles.loginFieldError}>{errors.role}</Text> : null}
+      <Text style={styles.panelSubheading}>Sign in with your credentials to continue</Text>
 
       <View style={styles.formDivider} />
 

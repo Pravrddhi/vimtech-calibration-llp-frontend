@@ -7,6 +7,8 @@ import { deleteCustomer, getCustomer } from '../services/customer';
 import AppButton from './AppButton';
 import ThemePopup from './ThemePopup';
 import ConfirmDialog from './ConfirmDialog';
+import Can from '../permissions/Can';
+import usePermissions from '../permissions/usePermissions';
 
 const FIELDS = [
   ['id', 'Customer ID'],
@@ -32,7 +34,7 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
   const [popupMessage, setPopupMessage] = useState('');
   const [isAction, setIsAction] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const role = session?.user?.user_type;
+  const { can, refreshPermissions } = usePermissions();
 
   useEffect(() => {
     let mounted = true;
@@ -42,17 +44,19 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
         if (!mounted) return;
         setPopupMessage(error.message);
         if (error.status === 401) onUnauthorized();
+        if (error.status === 403) refreshPermissions();
       })
       .finally(() => mounted && setIsLoading(false));
     return () => { mounted = false; };
   }, [customerId]);
 
   const removeRecord = () => {
+    if (!can('customer_master', 'delete_customer')) return;
     setIsConfirmingDelete(true);
   };
 
   const confirmDelete = async () => {
-    if (isAction) return;
+    if (isAction || !can('customer_master', 'delete_customer')) return;
     setIsAction(true);
     try {
       await deleteCustomer(session, customerId, onSessionUpdate);
@@ -63,6 +67,7 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
       setIsConfirmingDelete(false);
       setPopupMessage(error.status === 403 ? 'Access denied.' : error.message);
       if (error.status === 401) onUnauthorized();
+      if (error.status === 403) refreshPermissions();
     } finally {
       setIsAction(false);
     }
@@ -106,18 +111,18 @@ export default function CustomerMasterDetails({ session, customerId, onSessionUp
               </View>
             ))}
           </View>
-          {(role === 'admin' || role === 'technical_manager') ? (
+          <Can module="customer_master" action="update_customer">
             <View style={dashboardStyles.formActions}>
               <AppButton label="Edit" icon="edit-2" variant="outline" onPress={onEdit} />
             </View>
-          ) : null}
-          {role === 'admin' ? (
-            <View style={dashboardStyles.formActions}>
-              {record.is_active ? (
+          </Can>
+          <Can module="customer_master" action="delete_customer">
+            {record.is_active ? (
+              <View style={dashboardStyles.formActions}>
                 <AppButton label="Delete / Deactivate" icon="trash-2" variant="danger" onPress={removeRecord} disabled={isAction} />
-              ) : null}
-            </View>
-          ) : null}
+              </View>
+            ) : null}
+          </Can>
         </ScrollView>
       )}
       <ConfirmDialog
