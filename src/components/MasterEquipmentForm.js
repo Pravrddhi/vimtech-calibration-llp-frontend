@@ -7,6 +7,7 @@ import { createEquipment, getEquipment, updateEquipment } from '../services/mast
 import ThemePopup from './ThemePopup';
 import UniversalDateField from './UniversalDateField';
 import AppButton from './AppButton';
+import usePermissions from '../permissions/usePermissions';
 
 const EMPTY_FORM = {
   equipment_name: '',
@@ -89,6 +90,7 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [popupMessage, setPopupMessage] = useState('');
   const isEdit = Boolean(equipmentId);
+  const { can, refreshPermissions } = usePermissions();
 
   useEffect(() => {
     if (!equipmentId) return;
@@ -126,6 +128,11 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    const requiredAction = isEdit ? 'update_equipment' : 'create_equipment';
+    if (!can('master_equipment', requiredAction)) {
+      setFormError('You do not have permission to perform this action.');
+      return;
+    }
     const nextErrors = validate(form);
     setErrors(nextErrors);
     setFormError('');
@@ -147,7 +154,8 @@ export default function MasterEquipmentForm({ session, equipmentId, onSessionUpd
         setFormError(error.message);
         onUnauthorized();
       } else if (error.status === 403) {
-        setFormError('Access denied. Admin or Technical Manager access is required.');
+        setFormError(error.message || 'You do not have permission to perform this action.');
+        refreshPermissions();
       } else if (error.status === 400 && error.payload) {
         const fieldErrors = {};
         const generalErrors = [];

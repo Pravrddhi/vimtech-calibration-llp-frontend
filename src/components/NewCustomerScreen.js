@@ -14,6 +14,7 @@ import dashboardStyles from '../styles/dashboardStyles';
 import { createCustomer, getCustomer, updateCustomer } from '../services/customer';
 import ThemePopup from './ThemePopup';
 import AppButton from './AppButton';
+import usePermissions from '../permissions/usePermissions';
 
 const FIELD_CONFIG = [
   {
@@ -156,6 +157,7 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
   const [popupMessage, setPopupMessage] = useState('');
   const [isLoading, setIsLoading] = useState(Boolean(customerId));
   const isEdit = Boolean(customerId);
+  const { can, refreshPermissions } = usePermissions();
 
   useEffect(() => {
     if (!customerId) return;
@@ -204,6 +206,11 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    const requiredAction = isEdit ? 'update_customer' : 'create_customer';
+    if (!can('customer_master', requiredAction)) {
+      setFormError('You do not have permission to perform this action.');
+      return;
+    }
     const nextErrors = validate(form);
     setErrors(nextErrors);
     setFormError('');
@@ -230,7 +237,8 @@ export default function NewCustomerScreen({ session, customerId, onSessionUpdate
         setFormError(error.message);
         onUnauthorized();
       } else if (error.status === 403) {
-        setFormError(error.message || 'Admin or Technical Manager access is required.');
+        setFormError(error.message || 'You do not have permission to perform this action.');
+        refreshPermissions();
       } else if (error.status === 400 && error.payload && typeof error.payload === 'object') {
         const fieldErrors = {};
         const generalErrors = [];

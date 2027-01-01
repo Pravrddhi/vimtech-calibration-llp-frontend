@@ -6,6 +6,8 @@ import dashboardStyles from '../styles/dashboardStyles';
 import { listCustomers } from '../services/customer';
 import AppButton from './AppButton';
 import ThemePopup from './ThemePopup';
+import Can from '../permissions/Can';
+import usePermissions from '../permissions/usePermissions';
 
 const COLUMNS = [
   ['id', 'Customer ID'],
@@ -32,7 +34,7 @@ export default function CustomerMasterList({ session, onSessionUpdate, onBack, o
   const [previous, setPrevious] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [popupMessage, setPopupMessage] = useState('');
-  const role = session?.user?.user_type;
+  const { refreshPermissions } = usePermissions();
 
   const load = async (overrides = {}) => {
     setIsLoading(true);
@@ -50,6 +52,7 @@ export default function CustomerMasterList({ session, onSessionUpdate, onBack, o
     } catch (error) {
       setPopupMessage(error.message);
       if (error.status === 401) onUnauthorized();
+      if (error.status === 403) refreshPermissions();
     } finally {
       setIsLoading(false);
     }
@@ -73,11 +76,11 @@ export default function CustomerMasterList({ session, onSessionUpdate, onBack, o
         <Text style={dashboardStyles.screenTitle}>Customer Master</Text>
       </View>
 
-      {(role === 'admin' || role === 'technical_manager') ? (
+      <Can module="customer_master" action="create_customer">
         <View style={dashboardStyles.listToolbar}>
           <AppButton label="Add New Customer" icon="plus" onPress={onAdd} />
         </View>
-      ) : null}
+      </Can>
 
       <View style={dashboardStyles.filterPanel}>
         <View style={dashboardStyles.filterGrid}>
