@@ -1,6 +1,6 @@
 import { withMinimumApiDuration } from './apiTiming';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'https://api.pravrddhi.in';
 const BASE_URL = API_BASE_URL.replace(/\/+$/, '');
 
 async function readPayload(response) {
@@ -70,6 +70,8 @@ async function performCreateCustomer(session, payload, onSessionUpdate) {
     );
     error.status = response.status;
     error.payload = responsePayload;
+    error.url = '/api/customers/';
+    error.method = 'POST';
     throw error;
   }
 
@@ -142,6 +144,8 @@ async function performCustomerRequest(session, path, options, onSessionUpdate) {
     const error = new Error(typeof payload?.detail === 'string' ? payload.detail : `Customer request failed (${response.status}).`);
     error.status = response.status;
     error.payload = payload;
+    error.url = path;
+    error.method = options?.method || 'GET';
     throw error;
   }
   return payload;

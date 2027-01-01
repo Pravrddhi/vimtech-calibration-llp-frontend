@@ -50,7 +50,13 @@ export default function CustomerMasterList({ session, onSessionUpdate, onBack, o
       setNext(payload.next);
       setPrevious(payload.previous);
     } catch (error) {
-      setPopupMessage(error.message);
+      console.error('Customer Master API Error', {
+        message: error?.message,
+        status: error?.status,
+        method: error?.method || 'GET',
+        url: error?.url || '/api/customers/',
+      });
+      setPopupMessage(error?.message || 'Unable to load customers.');
       if (error.status === 401) onUnauthorized();
       if (error.status === 403) refreshPermissions();
     } finally {
