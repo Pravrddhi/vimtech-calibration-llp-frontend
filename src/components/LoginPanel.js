@@ -28,10 +28,17 @@ export default function LoginPanel({ compact, onLoginSuccess, onLoadingChange })
     onLoadingChange?.(true);
     try {
       const result = await loginWithPassword(username.trim(), password);
+      const mustChangePassword =
+        result.must_change_password === true ||
+        result.user?.must_change_password === true;
       const nextSession = {
-        user: result.user,
+        user: {
+          ...result.user,
+          must_change_password: mustChangePassword,
+        },
         access: result.access,
         refresh: result.refresh,
+        must_change_password: mustChangePassword,
       };
       await saveSession(nextSession);
       setPassword('');

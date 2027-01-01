@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
+  Platform,
   SafeAreaView,
   ScrollView,
   Text,
@@ -19,7 +20,8 @@ import DashboardScreen from './components/DashboardScreen';
 import FeatureStrip from './components/FeatureStrip';
 import LoginPanel from './components/LoginPanel';
 import ProfileScreen from './components/ProfileScreen';
-import RoleScreen from './components/RoleScreen';
+import UserManagement from './pages/UserManagement';
+import SetNewPasswordScreen from './components/SetNewPasswordScreen';
 import NewCustomerScreen from './components/NewCustomerScreen';
 import MasterEquipmentList from './components/MasterEquipmentList';
 import MasterEquipmentForm from './components/MasterEquipmentForm';
@@ -41,7 +43,32 @@ import dashboardStyles from './styles/dashboardStyles';
 
 const labImage = require('../assets/laboratory-scene.jpg');
 
-function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
+function isMustChangePassword(sess) {
+  return Boolean(
+    sess?.must_change_password === true ||
+    sess?.user?.must_change_password === true,
+  );
+}
+
+function setWebPath(path) {
+  if (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    window.history &&
+    typeof window.history.replaceState === 'function' &&
+    window.location.pathname !== path
+  ) {
+    window.history.replaceState({}, '', path);
+  }
+}
+
+function AppContent({
+  session,
+  setSession,
+  onSessionUpdate,
+  onUnauthorized,
+  onPasswordChangeRequired,
+}) {
   const { width } = useWindowDimensions();
   const compact = width < 1024;
   const narrow = width < 420;
@@ -87,13 +114,23 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
           clearPermissions();
           setSession(null);
           setScreen('login');
+          setWebPath('/');
           return;
         }
         setSession(savedSession);
+        if (isMustChangePassword(savedSession)) {
+          clearPermissions();
+          setScreen('change-password');
+          setWebPath('/change-password');
+          return;
+        }
         const ok = await loadPermissions(savedSession);
         if (!isMounted) return;
         if (ok) {
           setScreen('dashboard');
+          if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname === '/change-password') {
+            setWebPath('/');
+          }
         }
       })
       .catch((error) => {
@@ -112,13 +149,18 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
     };
   }, [clearPermissions, loadPermissions, setSession]);
 
+  const mustChangePassword = isMustChangePassword(session);
   const isInactiveUserError = permissionsErrorStatus === 403 && Boolean(permissionsError);
 
   useEffect(() => {
-    if (!isRestoringSession && !session && !isInactiveUserError && screen !== 'login') {
+    if (!isRestoringSession && session && mustChangePassword && screen !== 'change-password') {
+      setScreen('change-password');
+      setWebPath('/change-password');
+    } else if (!isRestoringSession && !session && !isInactiveUserError && screen !== 'login') {
       setScreen('login');
+      setWebPath('/');
     }
-  }, [isInactiveUserError, isRestoringSession, screen, session]);
+  }, [isInactiveUserError, isRestoringSession, mustChangePassword, screen, session]);
 
   if (fontError) throw fontError;
   if (!fontsLoaded) return null;
@@ -131,15 +173,45 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
     : null;
 
   const onLoginSuccess = async (nextSession) => {
-    setIsLoginLoading(true);
     setSession(nextSession);
+    if (isMustChangePassword(nextSession)) {
+      clearPermissions();
+      setScreen('change-password');
+      setWebPath('/change-password');
+      return;
+    }
+
+    setIsLoginLoading(true);
     try {
       const ok = await loadPermissions(nextSession);
       if (ok) {
         setScreen('dashboard');
+        setWebPath('/');
       }
     } finally {
       setIsLoginLoading(false);
+    }
+  };
+
+  const handlePasswordChanged = async (result) => {
+    const freshSession = {
+      user: {
+        ...(session?.user || {}),
+        must_change_password: false,
+      },
+      access: result.access,
+      refresh: result.refresh,
+      must_change_password: false,
+    };
+
+    await saveSession(freshSession);
+    setSession(freshSession);
+    setWebPath('/');
+    setPopupMessage(result.message || 'Password updated successfully.');
+
+    const ok = await loadPermissions(freshSession);
+    if (ok) {
+      setScreen('dashboard');
     }
   };
 
@@ -151,6 +223,7 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
       clearPermissions();
       setSession(null);
       setScreen('login');
+      setWebPath('/');
       setPopupMessage('You have been logged out.');
     } catch (error) {
       setPopupMessage(
@@ -165,16 +238,22 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
     clearPermissions();
     onUnauthorized();
     setScreen('login');
+    setWebPath('/');
   };
 
   const goDashboard = () => setScreen('dashboard');
 
   const isInitializing =
     isRestoringSession ||
-    (Boolean(session) && isPermissionsLoading && !permissionsLoaded && screen !== 'login');
+    (Boolean(session) &&
+      !mustChangePassword &&
+      isPermissionsLoading &&
+      !permissionsLoaded &&
+      screen !== 'login');
   const isLoginView =
     !isInitializing &&
     !isInactiveUserError &&
+    !mustChangePassword &&
     ((screen === 'login' && !permissionsError) || !activeSession);
 
   let currentScreen;
@@ -186,6 +265,16 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
           {isRestoringSession ? 'Restoring session…' : 'Loading permissions…'}
         </Text>
       </View>
+    );
+  } else if (activeSession && mustChangePassword) {
+    currentScreen = (
+      <SetNewPasswordScreen
+        session={activeSession}
+        onPasswordChanged={handlePasswordChanged}
+        onUnauthorized={handleUnauthorized}
+        onLogout={onLogout}
+        isLoggingOut={isLoggingOut}
+      />
     );
   } else if (isInactiveUserError) {
     currentScreen = (
@@ -260,9 +349,31 @@ function AppContent({ session, setSession, onSessionUpdate, onUnauthorized }) {
         onBack={goDashboard}
         onLogout={onLogout}
       >
-        <RoleScreen
-          title="Register User"
+        <UserManagement
+          session={activeSession}
+          onSessionUpdate={onSessionUpdate}
           onBack={goDashboard}
+          onUnauthorized={handleUnauthorized}
+          onPasswordChangeRequired={onPasswordChangeRequired}
+          initialTab="register"
+        />
+      </PermissionRoute>
+    );
+  } else if (screen === 'user-management') {
+    currentScreen = (
+      <PermissionRoute
+        module="user_management"
+        action="view_users"
+        onBack={goDashboard}
+        onLogout={onLogout}
+      >
+        <UserManagement
+          session={activeSession}
+          onSessionUpdate={onSessionUpdate}
+          onBack={goDashboard}
+          onUnauthorized={handleUnauthorized}
+          onPasswordChangeRequired={onPasswordChangeRequired}
+          initialTab="list"
         />
       </PermissionRoute>
     );
@@ -591,17 +702,36 @@ export default function App() {
     setSession(null);
   }, []);
 
+  const onPasswordChangeRequired = useCallback(() => {
+    setSession((current) => {
+      if (!current) return current;
+      const updated = {
+        ...current,
+        must_change_password: true,
+        user: {
+          ...(current.user || {}),
+          must_change_password: true,
+        },
+      };
+      saveSession(updated).catch(() => {});
+      return updated;
+    });
+    setWebPath('/change-password');
+  }, []);
+
   return (
     <PermissionProvider
       onSessionUpdate={onSessionUpdate}
       onUnauthorized={onUnauthorized}
       onInactiveUser={onInactiveUser}
+      onPasswordChangeRequired={onPasswordChangeRequired}
     >
       <AppContent
         session={session}
         setSession={setSession}
         onSessionUpdate={onSessionUpdate}
         onUnauthorized={onUnauthorized}
+        onPasswordChangeRequired={onPasswordChangeRequired}
       />
     </PermissionProvider>
   );

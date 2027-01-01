@@ -13,6 +13,7 @@ export default function PermissionProvider({
   onSessionUpdate,
   onUnauthorized,
   onInactiveUser,
+  onPasswordChangeRequired,
 }) {
   const [user, setUser] = useState(null);
   const [permissions, setPermissions] = useState(null);
@@ -90,10 +91,21 @@ export default function PermissionProvider({
           clearPermissions();
           if (onUnauthorized) onUnauthorized();
         } else if (error?.status === 403) {
-          activeSessionRef.current = null;
-          setIsAuthenticated(false);
-          setUser(null);
-          if (onInactiveUser) onInactiveUser(error);
+          const isPasswordChangeRequired = String(error?.message || '')
+            .toLowerCase()
+            .includes('password change is required');
+          if (isPasswordChangeRequired) {
+            setPermissions(null);
+            setPermissionsLoaded(false);
+            setPermissionsError('');
+            setPermissionsErrorStatus(null);
+            if (onPasswordChangeRequired) onPasswordChangeRequired(error);
+          } else {
+            activeSessionRef.current = null;
+            setIsAuthenticated(false);
+            setUser(null);
+            if (onInactiveUser) onInactiveUser(error);
+          }
         } else {
           // Preserve valid session on temporary network/server errors so user can retry
           setIsAuthenticated(true);
@@ -107,7 +119,7 @@ export default function PermissionProvider({
         }
       }
     },
-    [clearPermissions, onInactiveUser, onSessionUpdate, onUnauthorized],
+    [clearPermissions, onInactiveUser, onPasswordChangeRequired, onSessionUpdate, onUnauthorized],
   );
 
   const refreshPermissions = useCallback(

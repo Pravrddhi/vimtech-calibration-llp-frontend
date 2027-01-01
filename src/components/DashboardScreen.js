@@ -68,10 +68,31 @@ function DashboardTile({ tile, onPress }) {
 
 export default function DashboardScreen({ user, onNavigate, onLogout, isLoggingOut }) {
   const { can, isPermissionsLoading, permissionsLoaded } = usePermissions();
+  const canCreateUser = can('user_management', 'create_user');
+  const canViewUsers = can('user_management', 'view_users');
+
   const visibleTiles =
     isPermissionsLoading || !permissionsLoaded
       ? []
-      : DASHBOARD_TILES.filter((tile) => can(tile.module, tile.action));
+      : DASHBOARD_TILES.map((tile) => {
+          if (tile.key !== 'register-user') return tile;
+          if (canCreateUser) return tile;
+          if (canViewUsers) {
+            return {
+              ...tile,
+              title: 'User Management',
+              icon: 'users',
+              screen: 'user-management',
+            };
+          }
+          return null;
+        })
+          .filter(Boolean)
+          .filter((tile) =>
+            tile.key === 'register-user'
+              ? canCreateUser || canViewUsers
+              : can(tile.module, tile.action),
+          );
 
   return (
     <View style={dashboardStyles.screen}>
